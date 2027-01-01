@@ -1,6 +1,5 @@
 const CACHE_NAME = 'ai-attendance-v1';
 const STATIC_ASSETS = [
-  '/css/styles.css',
   '/assets/pragati-logo.png',
   '/assets/icon-192.png',
   '/assets/icon-512.png',

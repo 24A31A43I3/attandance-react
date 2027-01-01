@@ -12,6 +12,9 @@ function isAfter4PMCutoffIST() {
   if (process.env.NODE_ENV === 'test' && process.env.TEST_IST_HOUR !== undefined) {
     return Number(process.env.TEST_IST_HOUR) >= 16;
   }
+  if (process.env.HOLD_9_4_WINDOW === 'true') {
+    return false;
+  }
   const { totalMinutes } = getISTHourMinute(new Date());
   return totalMinutes > 16 * 60;
 }
@@ -27,6 +30,9 @@ const recentFinalizeCache = new Map();
 const FINALIZE_CACHE_TTL_MS = 60 * 1000;
 
 async function finalizeUnsubmittedWorkingDays(opts = {}) {
+  if (process.env.NODE_ENV !== 'test' && process.env.HOLD_9_4_WINDOW === 'true') {
+    return 0;
+  }
   const { targetDate = null, session = DEFAULT_SESSION, autoDeclareHoliday = false } = opts;
   const attendanceSession = String(session || DEFAULT_SESSION).trim().toUpperCase();
   const key = `${attendanceSession}:${targetDate || 'ALL'}:${Boolean(autoDeclareHoliday)}`;

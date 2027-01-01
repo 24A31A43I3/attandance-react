@@ -3,7 +3,7 @@ services:
     name: ai-dept-attendance-system
     runtime: node
     plan: free
-    buildCommand: npm install --omit=dev
+    buildCommand: npm install --omit=dev && npm --prefix client install && npm --prefix client run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -13,9 +13,29 @@ services:
         value: Asia/Kolkata
       - key: ALLOW_DEV_RESUBMISSION
         value: "false"
+      - key: HOLD_9_4_WINDOW
+        value: "false"
+      - key: KEEP_ALIVE_INTERVAL_MINUTES
+        value: "13"
+      - key: KEEP_ALIVE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
       - key: JWT_EXPIRES_IN
         value: 8h
+      - key: JWT_COOKIE_NAME
+        value: ai_att_token
       - key: JWT_SECRET
         generateValue: true
+      - key: LOGIN_RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: LOGIN_RATE_LIMIT_MAX
+        value: "20"
       - key: MONGODB_URI
+        sync: false
+      - key: SEED_DEFAULT_PASSWORD
+        sync: false
+      - key: DEFAULT_STUDENT_PASSWORD
+        sync: false
+      - key: SEED_STUDENT_PASSWORD
         sync: false

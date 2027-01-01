@@ -76,6 +76,9 @@ function isWithinTeacherAttendanceWindow(date = new Date()) {
     const testHour = Number(process.env.TEST_IST_HOUR);
     return testHour >= 9 && testHour < 16;
   }
+  if (process.env.HOLD_9_4_WINDOW === 'true') {
+    return true;
+  }
   const { totalMinutes } = getISTHourMinute(date);
   return totalMinutes >= 9 * 60 && totalMinutes <= 16 * 60;
 }

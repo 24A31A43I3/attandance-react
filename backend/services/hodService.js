@@ -504,6 +504,12 @@ async function resetStudentPasswordToDefault(rollNumber) {
   });
 
   const defaultPwd = env.defaultStudentPassword;
+  if (!defaultPwd) {
+    throw new AppError(
+      'DEFAULT_STUDENT_PASSWORD environment variable is not configured.',
+      500
+    );
+  }
   if (!user) {
     user = await User.create({
       name: student.name || roll,
@@ -620,9 +626,16 @@ async function deleteStaffAccount(userId) {
   }
 
   if (user.role === ROLES.CR || user.role === ROLES.GR) {
+    const defaultPwd = env.defaultStudentPassword;
+    if (!defaultPwd) {
+      throw new AppError(
+        'DEFAULT_STUDENT_PASSWORD environment variable is not configured.',
+        500
+      );
+    }
     const previousRole = user.role;
     user.role = ROLES.STUDENT;
-    user.password = env.defaultStudentPassword;
+    user.password = defaultPwd;
     user.failedLoginAttempts = 0;
     user.isActive = true;
     await user.save();

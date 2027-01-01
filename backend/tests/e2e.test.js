@@ -2,6 +2,8 @@ process.env.ALLOW_DEV_RESUBMISSION = 'false';
 process.env.NODE_ENV = 'test';
 process.env.TEST_IST_HOUR = '10';
 process.env.LOGIN_RATE_LIMIT_MAX = '100';
+process.env.SEED_DEFAULT_PASSWORD = process.env.SEED_DEFAULT_PASSWORD || 'Password@123';
+process.env.SEED_STUDENT_PASSWORD = process.env.SEED_STUDENT_PASSWORD || 'pec@123';
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');

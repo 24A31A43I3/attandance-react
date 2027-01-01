@@ -31,7 +31,10 @@ async function startWithMemoryFallback() {
   process.on('SIGTERM', shutdown);
 }
 
-const PING_INTERVAL_MS = 13 * 60 * 1000; // 13 minutes
+const PING_INTERVAL_MS =
+  Math.max(1, Number.isFinite(env.keepAliveIntervalMinutes) ? env.keepAliveIntervalMinutes : 13) *
+  60 *
+  1000; // Default: 13 minutes
 
 function startAutoPing() {
   const targetUrl =
@@ -42,10 +45,15 @@ function startAutoPing() {
     return;
   }
 
-  console.log(`Keep-alive auto-ping enabled every 13 minutes -> ${targetUrl}`);
+  const mins = Math.round(PING_INTERVAL_MS / 60000);
+  console.log(`Keep-alive auto-ping enabled every ${mins} minutes -> ${targetUrl}`);
   const timer = setInterval(async () => {
     try {
-      const res = await fetch(targetUrl);
+      const res = await fetch(targetUrl, {
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+          ? AbortSignal.timeout(10000)
+          : undefined,
+      });
       console.log(`[Keep-Alive] Ping ${targetUrl} -> ${res.status}`);
     } catch (err) {
       console.warn(`[Keep-Alive] Ping failed: ${err.message}`);

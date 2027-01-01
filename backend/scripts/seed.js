@@ -264,7 +264,7 @@ async function seedStudents(sections) {
 }
 
 async function seedDefaultUsers() {
-  const defaultPassword = process.env.SEED_DEFAULT_PASSWORD || 'Password@123';
+  const defaultPassword = process.env.SEED_DEFAULT_PASSWORD || '';
   const defaultUsers = [
     {
       name: 'Department Admin',
@@ -314,16 +314,27 @@ async function seedDefaultUsers() {
   }
 
   for (const u of defaultUsers) {
-    const exists = await User.findOne({ username: u.username });
+    const exists = await User.findOne({
+      $or: [
+        { username: u.username },
+        { email: u.email },
+        ...(u.role === ROLES.ADMIN || u.role === ROLES.HOD ? [{ role: u.role }] : []),
+      ],
+    });
     if (!exists) {
+      if (!defaultPassword) {
+        throw new Error(
+          `FATAL: SEED_DEFAULT_PASSWORD environment variable must be set to create default account "${u.username}".`
+        );
+      }
       await User.create(u);
     }
   }
 }
 
 async function seedStudentUsers() {
-  const defaultStudentPassword = process.env.SEED_STUDENT_PASSWORD || 'pec@123';
-  const hashedPassword = await bcrypt.hash(defaultStudentPassword, 12);
+  const defaultStudentPassword =
+    process.env.SEED_STUDENT_PASSWORD || process.env.DEFAULT_STUDENT_PASSWORD || '';
 
   const [students, existingUsers] = await Promise.all([
     Student.find({ isActive: true }).lean(),
@@ -333,13 +344,28 @@ async function seedStudentUsers() {
   const existingUsernames = new Set(existingUsers.map((u) => String(u.username).toLowerCase()));
   const existingEmails = new Set(existingUsers.map((u) => String(u.email).toLowerCase()));
 
-  const toInsert = [];
-  for (const stu of students) {
+  const missingStudents = students.filter((stu) => {
     const username = String(stu.rollNumber).trim().toLowerCase();
     const email = (stu.email || `${username}@pragati.ac.in`).toLowerCase();
-    if (existingUsernames.has(username) || existingEmails.has(email)) {
-      continue;
-    }
+    return !existingUsernames.has(username) && !existingEmails.has(email);
+  });
+
+  if (missingStudents.length === 0) {
+    return 0;
+  }
+
+  if (!defaultStudentPassword) {
+    throw new Error(
+      'FATAL: SEED_STUDENT_PASSWORD (or DEFAULT_STUDENT_PASSWORD) must be set in environment variables to create missing student accounts.'
+    );
+  }
+
+  const hashedPassword = await bcrypt.hash(defaultStudentPassword, 12);
+
+  const toInsert = [];
+  for (const stu of missingStudents) {
+    const username = String(stu.rollNumber).trim().toLowerCase();
+    const email = (stu.email || `${username}@pragati.ac.in`).toLowerCase();
     toInsert.push({
       name: stu.name || stu.rollNumber,
       username,

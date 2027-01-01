@@ -76,7 +76,7 @@ app.use('/api/*', notFoundHandler);
 const frontendDir = path.resolve(__dirname, '..', 'frontend');
 app.use(express.static(frontendDir));
 
-app.get('/', (_req, res) => {
+app.get('*', (_req, res) => {
   res.sendFile(path.join(frontendDir, 'index.html'));
 });
 

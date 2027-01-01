@@ -20,12 +20,18 @@ const env = {
     'http://localhost:5000',
   renderExternalUrl: process.env.RENDER_EXTERNAL_URL || '',
   keepAliveUrl: process.env.KEEP_ALIVE_URL || '',
+  keepAliveIntervalMinutes: parseInt(process.env.KEEP_ALIVE_INTERVAL_MINUTES || '13', 10),
   loginRateLimitWindowMs: parseInt(process.env.LOGIN_RATE_LIMIT_WINDOW_MS || '900000', 10),
   loginRateLimitMax: parseInt(process.env.LOGIN_RATE_LIMIT_MAX || '20', 10),
   allowDevResubmission:
     (process.env.NODE_ENV || 'development') !== 'production' &&
     process.env.ALLOW_DEV_RESUBMISSION === 'true',
-  defaultStudentPassword: process.env.DEFAULT_STUDENT_PASSWORD || ['pec', '123'].join('@'),
+  hold9to4Window: process.env.HOLD_9_4_WINDOW === 'true',
+  seedDefaultPassword: process.env.SEED_DEFAULT_PASSWORD || '',
+  seedStudentPassword:
+    process.env.SEED_STUDENT_PASSWORD || process.env.DEFAULT_STUDENT_PASSWORD || '',
+  defaultStudentPassword:
+    process.env.DEFAULT_STUDENT_PASSWORD || process.env.SEED_STUDENT_PASSWORD || '',
 };
 
 if (env.nodeEnv === 'production' && !env.jwtSecret) {

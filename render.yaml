@@ -3,7 +3,7 @@ services:
     name: ai-dept-attendance-system
     runtime: node
     plan: free
-    buildCommand: npm install --omit=dev && npm --prefix client install && npm --prefix client run build
+    buildCommand: npm install --omit=dev && npm --prefix client install --include=dev && npm --prefix client run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:

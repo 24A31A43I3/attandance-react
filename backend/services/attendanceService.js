@@ -978,6 +978,106 @@ async function crGrOneTimeEditAttendance({
   };
 }
 
+/**
+ * Allows HOD/Admin to update a student's attendance across a date range in one click.
+ */
+async function bulkCorrectByDateRange({
+  user,
+  rollNumber,
+  startDate,
+  endDate,
+  newStatus,
+  reason,
+}) {
+  if (user.role !== ROLES.HOD && user.role !== ROLES.ADMIN) {
+    throw new AppError('Only HOD or Admin can perform bulk date-range attendance edits.', 403);
+  }
+  const normalizedRoll = String(rollNumber || '').trim().toUpperCase();
+  const normalizedStatus = String(newStatus || '').trim().toUpperCase();
+  const trimmedReason = String(reason || '').trim();
+
+  if (!normalizedRoll) throw new AppError('Roll number is required.', 400);
+  if (!startDate || !endDate) throw new AppError('From Date and To Date are required.', 400);
+  if (startDate > endDate) throw new AppError('From Date cannot be after To Date.', 400);
+  if (![ATTENDANCE_STATUS.PRESENT, ATTENDANCE_STATUS.ABSENT].includes(normalizedStatus)) {
+    throw new AppError('Invalid status. Must be PRESENT or ABSENT.', 400);
+  }
+  if (trimmedReason.length < 3 || trimmedReason.length > 300) {
+    throw new AppError('Reason must be between 3 and 300 characters.', 400);
+  }
+
+  const student = await Student.findOne({ rollNumber: normalizedRoll, isActive: true }).lean();
+  if (!student) {
+    throw new AppError(`Student with roll number ${normalizedRoll} not found.`, 404);
+  }
+
+  const records = await Attendance.find({
+    student: student._id,
+    date: { $gte: startDate, $lte: endDate },
+  }).sort({ date: 1 });
+
+  if (records.length === 0) {
+    throw new AppError(
+      `No recorded attendance found for ${normalizedRoll} between ${startDate} and ${endDate}.`,
+      404
+    );
+  }
+
+  const now = new Date();
+  let updatedCount = 0;
+  let skippedCount = 0;
+  const auditDocs = [];
+
+  for (const rec of records) {
+    if (rec.status === normalizedStatus) {
+      skippedCount += 1;
+      continue;
+    }
+    const previousStatus = rec.status;
+    rec.status = normalizedStatus;
+    rec.lastModifiedBy = user._id;
+    rec.lastModifiedByName = user.name;
+    rec.lastModifiedByRole = user.role;
+    rec.lastModifiedAt = now;
+    rec.isModifiedByTeacher = true;
+    rec.correctionReason = trimmedReason;
+    await rec.save();
+
+    auditDocs.push({
+      attendance: rec._id,
+      student: rec.student,
+      rollNumber: rec.rollNumber,
+      sectionCode: rec.sectionCode,
+      year: rec.year,
+      date: rec.date,
+      session: rec.session,
+      action: 'CORRECTION',
+      previousStatus,
+      newStatus: normalizedStatus,
+      performedBy: user._id,
+      performedByName: user.name,
+      performedByRole: user.role,
+      reason: `[Bulk ${startDate} to ${endDate}] ${trimmedReason}`,
+      timestamp: now,
+    });
+    updatedCount += 1;
+  }
+
+  if (auditDocs.length > 0) {
+    await AuditLog.insertMany(auditDocs);
+  }
+
+  return {
+    rollNumber: normalizedRoll,
+    startDate,
+    endDate,
+    totalInRange: records.length,
+    updatedCount,
+    skippedCount,
+    newStatus: normalizedStatus,
+  };
+}
+
 module.exports = {
   previewSuffixes,
   submitSectionAttendance,
@@ -987,4 +1087,5 @@ module.exports = {
   getStudentAttendanceHistory,
   getAuditLogs,
   getSectionCumulativeSummary,
+  bulkCorrectByDateRange,
 };

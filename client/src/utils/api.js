@@ -14,7 +14,23 @@ export async function apiRequest(path, options = {}) {
     config.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
   }
 
-  const response = await fetch(`${API_BASE}${path}`, config);
+  let response;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch(`${API_BASE}${path}`, config);
+      break;
+    } catch (netErr) {
+      if (attempt === 1) {
+        const err = new Error(
+          'Unable to reach the server. Please check your connection or verify the server is running, then try again.'
+        );
+        err.isNetworkError = true;
+        err.cause = netErr;
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
 
   if (options.rawResponse) {
     if (!response.ok) {

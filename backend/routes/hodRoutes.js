@@ -16,6 +16,13 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/overview', authorizeRoles(ROLES.HOD, ROLES.ADMIN), hodController.getOverview);
+router.get('/briefing', authorizeRoles(ROLES.HOD, ROLES.ADMIN), hodController.getBriefing);
+router.get('/shortage', authorizeRoles(ROLES.HOD, ROLES.ADMIN), hodController.getShortage);
+router.get(
+  '/shortage/export/excel',
+  authorizeRoles(ROLES.HOD, ROLES.ADMIN),
+  hodController.exportShortageExcel
+);
 router.get(
   '/sections/:sectionCode/absentees',
   authorizeRoles(ROLES.HOD, ROLES.ADMIN),
@@ -75,6 +82,11 @@ router.patch(
   allotTeacherValidator,
   validateRequest,
   hodController.allotClassTeacher
+);
+router.get(
+  '/backup/export',
+  authorizeRoles(ROLES.HOD, ROLES.ADMIN),
+  hodController.exportBackup
 );
 router.patch(
   '/students/:rollNumber/reset-password',

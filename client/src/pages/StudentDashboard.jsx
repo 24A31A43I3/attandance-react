@@ -124,6 +124,60 @@ function StudentContent() {
         </div>
       </div>
 
+      {summary.totalMarked > 0 && (() => {
+        const total = Number(summary.totalMarked) || 0;
+        const present = Number(summary.presentCount) || 0;
+        const pct = Number(summary.attendancePercentage) || 0;
+        const isCritical = pct < 65;
+        const isWarning = pct >= 65 && pct < 75;
+        const daysNeeded =
+          pct < 75 ? Math.max(0, Math.ceil((0.75 * total - present) / 0.25)) : 0;
+        const daysCanMiss =
+          pct >= 75 ? Math.max(0, Math.floor((present - 0.75 * total) / 0.75)) : 0;
+
+        return (
+          <div className="mb-4">
+            {(isCritical || isWarning) && (
+              <div
+                className={`alert ${
+                  isCritical ? 'alert-danger' : 'alert-warning'
+                } d-flex align-items-center gap-2 py-2 px-3 mb-2`}
+                role="alert"
+              >
+                <i className={`bi ${isCritical ? 'bi-exclamation-octagon-fill' : 'bi-exclamation-triangle-fill'} fs-5`} />
+                <div className="small fw-semibold">
+                  {isCritical
+                    ? `Critical Attendance Warning: Your attendance is ${pct}% (below 65%). Contact your Class Teacher / HOD immediately.`
+                    : `Low Attendance Warning: Your attendance is ${pct}% (below 75%). Please attend classes regularly.`}
+                </div>
+              </div>
+            )}
+            <div className="card border-0 shadow-sm">
+              <div className="card-body py-2 px-3 d-flex align-items-center gap-2">
+                <i
+                  className={`bi ${
+                    pct < 75 ? 'bi-graph-up-arrow text-primary' : 'bi-check-circle-fill text-success'
+                  } fs-5`}
+                />
+                <div className="small">
+                  {pct < 75 ? (
+                    <>
+                      You need <strong className="text-primary">{daysNeeded}</strong> consecutive present
+                      day(s) to reach <strong>75%</strong> attendance.
+                    </>
+                  ) : (
+                    <>
+                      You can miss up to <strong className="text-success">{daysCanMiss}</strong> working
+                      day(s) and still stay at or above <strong>75%</strong>.
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       <ul className="nav nav-tabs mb-4">
         <li className="nav-item">
           <button

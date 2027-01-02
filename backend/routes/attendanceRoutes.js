@@ -85,6 +85,12 @@ router.get(
   attendanceController.getStudentHistory
 );
 
+router.patch(
+  '/student/:rollNumber/bulk-correct',
+  authorizeRoles(ROLES.HOD, ROLES.ADMIN),
+  attendanceController.bulkCorrectByDateRange
+);
+
 router.get(
   '/audit-logs',
   authorizeRoles(ROLES.TEACHER, ROLES.HOD, ROLES.ADMIN),

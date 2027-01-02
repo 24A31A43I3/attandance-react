@@ -6,6 +6,9 @@ export default function AppShell({ allowedRoles = [], pageTitle = 'Dashboard', c
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openComplaintsCount, setOpenComplaintsCount] = useState(0);
+  const [managingSidebar, setManagingSidebar] = useState(false);
+  const [sidebarPrefs, setSidebarPrefs] = useState({ pinned: [], order: [] });
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -30,6 +33,46 @@ export default function AppShell({ allowedRoles = [], pageTitle = 'Dashboard', c
       active = false;
     };
   }, [allowedRoles.join(','), navigate]);
+
+  const isHodOrAdmin = user && (user.role === 'HOD' || user.role === 'ADMIN');
+
+  useEffect(() => {
+    if (!isHodOrAdmin) return;
+    apiRequest('/hod/briefing')
+      .then((res) => setOpenComplaintsCount(res.data?.openComplaintsCount || 0))
+      .catch(() => {});
+  }, [isHodOrAdmin]);
+
+  useEffect(() => {
+    const onOpenManage = () => {
+      setManagingSidebar(true);
+      setSidebarOpen(true);
+    };
+    window.addEventListener('open-sidebar-manage', onOpenManage);
+    return () => window.removeEventListener('open-sidebar-manage', onOpenManage);
+  }, []);
+
+  useEffect(() => {
+    if (!user?.role) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`sidebar_prefs_${user.role}`) || '{}');
+      setSidebarPrefs({
+        pinned: Array.isArray(saved.pinned) ? saved.pinned : [],
+        order: Array.isArray(saved.order) ? saved.order : [],
+      });
+    } catch {
+      setSidebarPrefs({ pinned: [], order: [] });
+    }
+  }, [user?.role]);
+
+  const saveSidebarPrefs = (next) => {
+    setSidebarPrefs(next);
+    if (user?.role) {
+      try {
+        localStorage.setItem(`sidebar_prefs_${user.role}`, JSON.stringify(next));
+      } catch {}
+    }
+  };
 
   if (!authChecked || !user) {
     return (
@@ -101,6 +144,7 @@ export default function AppShell({ allowedRoles = [], pageTitle = 'Dashboard', c
       heading: 'Reports & Lookup',
       items: [
         { to: '/hod/day-records', icon: 'bi-check2-square', label: 'All Present (Day)' },
+        { to: '/hod/shortage', icon: 'bi-exclamation-triangle', label: 'Shortage Tracker' },
         { to: '/hod/roll-history', icon: 'bi-person-vcard', label: 'Roll No History' },
         { to: '/hod/student-details', icon: 'bi-person-lines-fill', label: 'Student Details' },
         { to: '/hod/all-time-record', icon: 'bi-file-earmark-spreadsheet', label: 'All-Time Record' },
@@ -117,7 +161,12 @@ export default function AppShell({ allowedRoles = [], pageTitle = 'Dashboard', c
         { to: '/hod/bus-students', icon: 'bi-bus-front', label: 'Bus Students' },
         { to: '/hod/hostlers', icon: 'bi-building', label: 'Hostlers' },
         { to: '/hod/holidays', icon: 'bi-calendar-x', label: 'Holidays & Working Days' },
-        { to: '/hod/complaints', icon: 'bi-chat-left-text', label: 'Student Complaints' },
+        {
+          to: '/hod/complaints',
+          icon: 'bi-chat-left-text',
+          label: 'Student Complaints',
+          badge: openComplaintsCount > 0 ? openComplaintsCount : null,
+        },
       ],
     });
   }
@@ -132,6 +181,60 @@ export default function AppShell({ allowedRoles = [], pageTitle = 'Dashboard', c
     } finally {
       navigate('/', { replace: true });
     }
+  };
+
+  // Build ordered flat item map for pinning and up/down reordering
+  const allNavItems = navGroups.flatMap((g) => g.items);
+  const itemByPath = new Map(allNavItems.map((it) => [it.to, it]));
+  const pinnedSet = new Set(sidebarPrefs.pinned.filter((p) => itemByPath.has(p)));
+  const pinnedItems = sidebarPrefs.pinned.map((p) => itemByPath.get(p)).filter(Boolean);
+
+  const togglePin = (path) => {
+    const exists = pinnedSet.has(path);
+    const nextPinned = exists
+      ? sidebarPrefs.pinned.filter((p) => p !== path)
+      : [...sidebarPrefs.pinned, path];
+    saveSidebarPrefs({ ...sidebarPrefs, pinned: nextPinned });
+  };
+
+  const movePinned = (idx, dir) => {
+    const arr = [...sidebarPrefs.pinned];
+    const target = idx + dir;
+    if (target < 0 || target >= arr.length) return;
+    [arr[idx], arr[target]] = [arr[target], arr[idx]];
+    saveSidebarPrefs({ ...sidebarPrefs, pinned: arr });
+  };
+
+  const sortGroupItems = (items) => {
+    const orderIdx = new Map(sidebarPrefs.order.map((p, i) => [p, i]));
+    return [...items].sort((a, b) => {
+      const ia = orderIdx.has(a.to) ? orderIdx.get(a.to) : 9999;
+      const ib = orderIdx.has(b.to) ? orderIdx.get(b.to) : 9999;
+      return ia - ib;
+    });
+  };
+
+  const moveGroupItem = (groupItems, idx, dir) => {
+    const target = idx + dir;
+    if (target < 0 || target >= groupItems.length) return;
+    const baseOrder =
+      sidebarPrefs.order.length > 0
+        ? [...sidebarPrefs.order]
+        : allNavItems.map((it) => it.to);
+    allNavItems.forEach((it) => {
+      if (!baseOrder.includes(it.to)) baseOrder.push(it.to);
+    });
+    const aPath = groupItems[idx].to;
+    const bPath = groupItems[target].to;
+    const ia = baseOrder.indexOf(aPath);
+    const ib = baseOrder.indexOf(bPath);
+    if (ia === -1 || ib === -1) return;
+    [baseOrder[ia], baseOrder[ib]] = [baseOrder[ib], baseOrder[ia]];
+    saveSidebarPrefs({ ...sidebarPrefs, order: baseOrder });
+  };
+
+  const resetSidebarPrefs = () => {
+    saveSidebarPrefs({ pinned: [], order: [] });
   };
 
   return (
@@ -162,23 +265,140 @@ export default function AppShell({ allowedRoles = [], pageTitle = 'Dashboard', c
         </div>
 
         <nav className="sidebar-nav flex-column">
-          {navGroups.map((group) => (
-            <React.Fragment key={group.heading}>
-              <div className="sidebar-section-label">{group.heading}</div>
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={Boolean(item.end)}
-                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  <i className={`bi ${item.icon}`} />
-                  <span>{item.label}</span>
-                </NavLink>
+          {managingSidebar && (
+            <div className="d-flex align-items-center justify-content-between px-2 pb-2 mb-1 border-bottom border-light border-opacity-10">
+              <button
+                type="button"
+                className="btn btn-sm py-0 px-2 border-0 d-flex align-items-center gap-1 btn-warning text-dark fw-semibold"
+                style={{ fontSize: '0.72rem' }}
+                onClick={() => setManagingSidebar(false)}
+              >
+                <i className="bi bi-check2" />
+                <span>Done</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm py-0 px-2 border-0 text-light opacity-75"
+                style={{ fontSize: '0.7rem' }}
+                onClick={resetSidebarPrefs}
+                title="Reset default sidebar order"
+              >
+                Reset
+              </button>
+            </div>
+          )}
+
+          {pinnedItems.length > 0 && (
+            <>
+              <div className="sidebar-section-label d-flex align-items-center gap-1 text-warning">
+                <i className="bi bi-pin-fill" /> Pinned
+              </div>
+              {pinnedItems.map((item, idx) => (
+                <div key={`pin-${item.to}`} className="d-flex align-items-center gap-1">
+                  <NavLink
+                    to={item.to}
+                    end={Boolean(item.end)}
+                    className={({ isActive }) => `nav-link flex-grow-1 text-truncate ${isActive ? 'active' : ''}`}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <i className={`bi ${item.icon}`} />
+                    <span className="flex-grow-1 text-truncate">{item.label}</span>
+                    {item.badge ? (
+                      <span className="badge rounded-pill bg-danger ms-auto">{item.badge}</span>
+                    ) : null}
+                  </NavLink>
+                  {managingSidebar && (
+                    <div className="d-flex align-items-center flex-shrink-0">
+                      <button
+                        type="button"
+                        className="btn btn-sm p-0 px-1 text-light border-0"
+                        disabled={idx === 0}
+                        onClick={() => movePinned(idx, -1)}
+                        title="Move up"
+                      >
+                        <i className="bi bi-arrow-up-short" />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm p-0 px-1 text-light border-0"
+                        disabled={idx === pinnedItems.length - 1}
+                        onClick={() => movePinned(idx, 1)}
+                        title="Move down"
+                      >
+                        <i className="bi bi-arrow-down-short" />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm p-0 px-1 text-warning border-0"
+                        onClick={() => togglePin(item.to)}
+                        title="Unpin"
+                      >
+                        <i className="bi bi-pin-fill" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               ))}
-            </React.Fragment>
-          ))}
+            </>
+          )}
+
+          {navGroups.map((group) => {
+            const visibleItems = sortGroupItems(
+              group.items.filter((it) => !pinnedSet.has(it.to))
+            );
+            if (visibleItems.length === 0) return null;
+            return (
+              <React.Fragment key={group.heading}>
+                <div className="sidebar-section-label">{group.heading}</div>
+                {visibleItems.map((item, idx) => (
+                  <div key={item.to} className="d-flex align-items-center gap-1">
+                    <NavLink
+                      to={item.to}
+                      end={Boolean(item.end)}
+                      className={({ isActive }) => `nav-link flex-grow-1 text-truncate ${isActive ? 'active' : ''}`}
+                      onClick={() => setSidebarOpen(false)}
+                    >
+                      <i className={`bi ${item.icon}`} />
+                      <span className="flex-grow-1 text-truncate">{item.label}</span>
+                      {item.badge ? (
+                        <span className="badge rounded-pill bg-danger ms-auto">{item.badge}</span>
+                      ) : null}
+                    </NavLink>
+                    {managingSidebar && (
+                      <div className="d-flex align-items-center flex-shrink-0">
+                        <button
+                          type="button"
+                          className="btn btn-sm p-0 px-1 text-light border-0"
+                          disabled={idx === 0}
+                          onClick={() => moveGroupItem(visibleItems, idx, -1)}
+                          title="Move up"
+                        >
+                          <i className="bi bi-arrow-up-short" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm p-0 px-1 text-light border-0"
+                          disabled={idx === visibleItems.length - 1}
+                          onClick={() => moveGroupItem(visibleItems, idx, 1)}
+                          title="Move down"
+                        >
+                          <i className="bi bi-arrow-down-short" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm p-0 px-1 text-light opacity-75 border-0"
+                          onClick={() => togglePin(item.to)}
+                          title="Pin to top"
+                        >
+                          <i className="bi bi-pin-angle" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </React.Fragment>
+            );
+          })}
         </nav>
 
         <div className="p-3 border-top border-light border-opacity-10 flex-shrink-0">
@@ -212,9 +432,6 @@ export default function AppShell({ allowedRoles = [], pageTitle = 'Dashboard', c
             </div>
           </div>
           <div className="d-flex align-items-center gap-2 gap-sm-3 flex-shrink-0">
-            <span className="badge text-bg-light border text-dark d-none d-md-inline-block">
-              <i className="bi bi-clock me-1" /> IST (Asia/Kolkata)
-            </span>
             <Link to="/profile" className="btn btn-sm btn-outline-primary text-nowrap">
               <i className="bi bi-person me-1" />
               {user.username}

@@ -2,6 +2,9 @@ const Section = require('../models/Section');
 const Student = require('../models/Student');
 const Attendance = require('../models/Attendance');
 const User = require('../models/User');
+const Complaint = require('../models/Complaint');
+const Holiday = require('../models/Holiday');
+const AuditLog = require('../models/AuditLog');
 const { ATTENDANCE_STATUS, DEFAULT_SESSION, ROLES, SECTION_CODES, YEARS } = require('../config/constants');
 const env = require('../config/env');
 const { getTodayIST } = require('../utils/dateUtils');
@@ -481,6 +484,18 @@ async function allotSectionClassTeacher({ sectionCode, teacherId }) {
     throw new AppError('Selected user must be an active Teacher.', 400);
   }
 
+  const existingAllotment = await Section.findOne({
+    isActive: true,
+    classTeacher: teacher._id,
+    code: { $ne: code },
+  }).lean();
+  if (existingAllotment) {
+    throw new AppError(
+      `${teacher.name} is already allotted as Class Teacher to ${existingAllotment.code}. Unassign them first before allotting another section.`,
+      409
+    );
+  }
+
   section.classTeacher = teacher._id;
   section.classTeacherName = teacher.name;
   await section.save();
@@ -668,6 +683,225 @@ async function updateStaffPassword(userId, newPassword) {
   return updateStaffCredentials(userId, { newPassword });
 }
 
+/**
+ * Computes student attendance shortage (< threshold %) and consecutive absence alerts.
+ */
+async function getShortageReport({
+  threshold = 75,
+  direction = 'below',
+  year,
+  sectionCode,
+  search = '',
+  minConsecutive = 0,
+  session = DEFAULT_SESSION,
+} = {}) {
+  const numericThreshold = Math.min(100, Math.max(1, Number(threshold) || 75));
+  const isAbove = String(direction || 'below').toLowerCase() === 'above';
+  const numericMinConsec = Math.max(0, Number(minConsecutive) || 0);
+  const targetSession = String(session || DEFAULT_SESSION).trim().toUpperCase();
+
+  const stuFilter = { isActive: true };
+  if (year) stuFilter.year = String(year).trim().toUpperCase();
+  if (sectionCode) stuFilter.sectionCode = String(sectionCode).trim().toUpperCase();
+
+  const students = await Student.find(stuFilter)
+    .select('rollNumber name year sectionCode residenceType residenceNote')
+    .lean();
+
+  if (students.length === 0) {
+    return {
+      threshold: numericThreshold,
+      minConsecutive: numericMinConsec,
+      totalStudentsChecked: 0,
+      totalFlagged: 0,
+      below75Count: 0,
+      below65Count: 0,
+      consecutive3Count: 0,
+      records: [],
+    };
+  }
+
+  const rollSet = new Set(students.map((s) => s.rollNumber));
+  const attMatch = {
+    session: targetSession,
+    status: { $in: [ATTENDANCE_STATUS.PRESENT, ATTENDANCE_STATUS.ABSENT] },
+    rollNumber: { $in: Array.from(rollSet) },
+  };
+
+  const attDocs = await Attendance.find(attMatch)
+    .select('rollNumber date status sectionCode')
+    .sort({ date: 1 })
+    .lean();
+
+  // Group records by rollNumber
+  const byRoll = new Map();
+  for (const doc of attDocs) {
+    if (!byRoll.has(doc.rollNumber)) byRoll.set(doc.rollNumber, []);
+    byRoll.get(doc.rollNumber).push(doc);
+  }
+
+  let below75Count = 0;
+  let below65Count = 0;
+  let consecutive3Count = 0;
+
+  const q = String(search || '').trim().toLowerCase();
+  const rows = [];
+
+  for (const s of students) {
+    const recs = byRoll.get(s.rollNumber) || [];
+    const workingDays = recs.length;
+    if (workingDays === 0) continue;
+
+    let presentDays = 0;
+    let absentDays = 0;
+    const absentDates = [];
+    for (const r of recs) {
+      if (r.status === ATTENDANCE_STATUS.PRESENT) {
+        presentDays += 1;
+      } else {
+        absentDays += 1;
+        absentDates.push(r.date);
+      }
+    }
+
+    const percentage = Math.round((presentDays / workingDays) * 1000) / 10;
+
+    // Trailing consecutive absences from most recent recorded date
+    let consecutiveAbsentDays = 0;
+    for (let i = recs.length - 1; i >= 0; i -= 1) {
+      if (recs[i].status === ATTENDANCE_STATUS.ABSENT) {
+        consecutiveAbsentDays += 1;
+      } else {
+        break;
+      }
+    }
+
+    if (percentage < 75) below75Count += 1;
+    if (percentage < 65) below65Count += 1;
+    if (consecutiveAbsentDays >= 3) consecutive3Count += 1;
+
+    const targetPct = numericThreshold;
+    const daysNeeded =
+      !isAbove && percentage < targetPct && targetPct < 100
+        ? Math.max(0, Math.ceil((targetPct * workingDays - 100 * presentDays) / (100 - targetPct)))
+        : 0;
+
+    const matchesFilter =
+      numericMinConsec > 0
+        ? consecutiveAbsentDays >= numericMinConsec
+        : isAbove
+          ? percentage >= numericThreshold
+          : percentage < numericThreshold;
+    const matchesSearch =
+      !q ||
+      s.rollNumber.toLowerCase().includes(q) ||
+      (s.name || '').toLowerCase().includes(q) ||
+      (s.sectionCode || '').toLowerCase().includes(q);
+
+    if (matchesFilter && matchesSearch) {
+      rows.push({
+        rollNumber: s.rollNumber,
+        name: s.name || s.rollNumber,
+        year: s.year,
+        sectionCode: s.sectionCode,
+        residenceType: s.residenceType || '',
+        presentDays,
+        absentDays,
+        workingDays,
+        percentage,
+        daysNeeded,
+        consecutiveAbsentDays,
+        lastAbsentDates: absentDates.slice(-5).reverse(),
+      });
+    }
+  }
+
+  const orderedRows = sortSectionStudents(rows);
+
+  return {
+    threshold: numericThreshold,
+    direction: isAbove ? 'above' : 'below',
+    minConsecutive: numericMinConsec,
+    totalStudentsChecked: students.length,
+    totalFlagged: orderedRows.length,
+    below75Count,
+    below65Count,
+    consecutive3Count,
+    records: orderedRows,
+  };
+}
+
+/**
+ * Lightweight briefing counts for the HOD Morning Briefing Banner and sidebar badge.
+ */
+async function getHodBriefing({ date, session = DEFAULT_SESSION } = {}) {
+  const targetDate = date || getTodayIST();
+  const [overview, openComplaintsCount, shortage] = await Promise.all([
+    getDepartmentOverview({ date: targetDate, session }),
+    Complaint.countDocuments({ status: 'OPEN' }),
+    getShortageReport({ threshold: 75, session }),
+  ]);
+
+  const sections = overview.sections || [];
+  const totalSections = sections.length;
+  const submittedSectionsCount = sections.filter((s) => s.isFinalized).length;
+  const pendingSections = sections
+    .filter((s) => !s.isFinalized)
+    .map((s) => ({
+      code: s.code,
+      year: s.year,
+      classTeacherName: s.classTeacherName || 'Unassigned',
+    }));
+
+  return {
+    date: targetDate,
+    totalSections,
+    submittedSectionsCount,
+    pendingSectionsCount: pendingSections.length,
+    pendingSections,
+    openComplaintsCount,
+    below75Count: shortage.below75Count,
+    below65Count: shortage.below65Count,
+    consecutive3Count: shortage.consecutive3Count,
+  };
+}
+
+async function exportDatabaseBackup() {
+  const [sections, students, attendance, auditLogs, holidays, complaints, users] =
+    await Promise.all([
+      Section.find().lean(),
+      Student.find().lean(),
+      Attendance.find().lean(),
+      AuditLog.find().lean(),
+      Holiday.find().lean(),
+      Complaint.find().lean(),
+      User.find().select('-password').lean(),
+    ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    todayIST: getTodayIST(),
+    counts: {
+      sections: sections.length,
+      students: students.length,
+      attendance: attendance.length,
+      auditLogs: auditLogs.length,
+      holidays: holidays.length,
+      complaints: complaints.length,
+      users: users.length,
+    },
+    data: {
+      sections,
+      students,
+      attendance,
+      auditLogs,
+      holidays,
+      complaints,
+      users,
+    },
+  };
+}
+
 module.exports = {
   getDepartmentOverview,
   getSectionAbsentees,
@@ -682,4 +916,7 @@ module.exports = {
   updateStaffPassword,
   updateStaffCredentials,
   deleteStaffAccount,
+  getShortageReport,
+  getHodBriefing,
+  exportDatabaseBackup,
 };

@@ -215,6 +215,28 @@ async function exportSectionDayExcel(req, res, next) {
   }
 }
 
+async function bulkCorrectByDateRange(req, res, next) {
+  try {
+    const result = await attendanceService.bulkCorrectByDateRange({
+      user: req.user,
+      rollNumber: req.params.rollNumber,
+      startDate: req.body.startDate,
+      endDate: req.body.endDate,
+      newStatus: req.body.newStatus,
+      reason: req.body.reason,
+    });
+    res.status(200).json({
+      success: true,
+      message: `Updated ${result.updatedCount} day(s) to ${result.newStatus}${
+        result.skippedCount ? ` (${result.skippedCount} already ${result.newStatus})` : ''
+      }.`,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   previewSuffixes,
   submitAttendance,
@@ -226,4 +248,5 @@ module.exports = {
   getSectionCumulativeSummary,
   exportSectionSummaryExcel,
   exportSectionDayExcel,
+  bulkCorrectByDateRange,
 };

@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import HodManagementTabs from '../components/HodManagementTabs';
 import StudentDetailsView from '../components/StudentDetailsView';
 import StudentLookupBox from '../components/StudentLookupBox';
 import RollSuggestInput from '../components/RollSuggestInput';
+import ShortageTrackerView from '../components/ShortageTrackerView';
 import { useUI } from '../context/UIContext';
 import { ALL_SECTIONS, YEAR_SECTIONS_MAP, apiRequest } from '../utils/api';
 import { StatusBadge, formatDMY, formatDateTimeIST } from '../utils/formatters';
@@ -36,10 +37,12 @@ function getYearCardTheme(year) {
 
 function HodContent() {
   const { tab } = useParams();
+  const [searchParams] = useSearchParams();
   const { showToast, setLoading } = useUI();
 
   const activeTab = [
     'day-records',
+    'shortage',
     'roll-history',
     'student-details',
     'all-time-record',
@@ -64,6 +67,7 @@ function HodContent() {
   // Overview data
   const [overviewData, setOverviewData] = useState(null);
   const [filteredSections, setFilteredSections] = useState(null);
+  const [briefing, setBriefing] = useState(null);
 
   // Roster modal
   const [rosterModal, setRosterModal] = useState(null);
@@ -82,6 +86,11 @@ function HodContent() {
   const [hodCorrModal, setHodCorrModal] = useState(null);
   const [hodCorrStatus, setHodCorrStatus] = useState('PRESENT');
   const [hodCorrReason, setHodCorrReason] = useState('');
+  const [bulkEditModal, setBulkEditModal] = useState(null);
+  const [bulkStartDate, setBulkStartDate] = useState('');
+  const [bulkEndDate, setBulkEndDate] = useState('');
+  const [bulkStatus, setBulkStatus] = useState('PRESENT');
+  const [bulkReason, setBulkReason] = useState('');
 
   // All-Time Record (3-Tab Preview)
   const [yearExportSelect, setYearExportSelect] = useState('III');
@@ -139,8 +148,12 @@ function HodContent() {
     if (!dt) return;
     try {
       setLoading(true);
-      const res = await apiRequest(`/hod/overview?date=${encodeURIComponent(dt)}`);
+      const [res, briefRes] = await Promise.all([
+        apiRequest(`/hod/overview?date=${encodeURIComponent(dt)}`),
+        apiRequest(`/hod/briefing?date=${encodeURIComponent(dt)}`).catch(() => null),
+      ]);
       setOverviewData(res.data);
+      if (briefRes?.data) setBriefing(briefRes.data);
     } catch (err) {
       showToast(err.message, 'danger');
     } finally {
@@ -205,6 +218,13 @@ function HodContent() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const qRoll = searchParams.get('roll');
+    if (activeTab === 'roll-history' && qRoll) {
+      lookupRollHistory(qRoll);
+    }
+  }, [activeTab, searchParams]);
 
   const lookupRollHistory = async (roll) => {
     const q = String(roll || '').trim();
@@ -484,6 +504,29 @@ function HodContent() {
 
       {activeTab === 'overview' && !filteredSections && (
         <>
+          {briefing && (
+            <div className="card border-0 shadow-sm mb-3" style={{ background: 'linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%)', borderLeft: '4px solid #2563eb' }}>
+              <div className="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div className="small fw-bold text-primary">
+                  <i className="bi bi-sun-fill me-1 text-warning" /> Morning Briefing ({formatDMY(briefing.date)})
+                </div>
+                <div className="d-flex flex-wrap gap-2">
+                  <span
+                    className={`badge rounded-pill px-3 py-2 ${
+                      briefing.pendingSectionsCount > 0
+                        ? 'bg-warning text-dark'
+                        : 'bg-success text-white'
+                    }`}
+                  >
+                    <i className={`bi ${briefing.pendingSectionsCount > 0 ? 'bi-hourglass-split' : 'bi-check-circle-fill'} me-1`} />
+                    {briefing.pendingSectionsCount > 0
+                      ? `${briefing.pendingSectionsCount} Section(s) Pending`
+                      : 'All Sections Submitted'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="row g-3 mb-4">
             <div className="col-lg-3 col-md-6">
               <div className="stat-card h-100">
@@ -555,6 +598,8 @@ function HodContent() {
       )}
 
       {activeTab === 'overview' && filteredSections && renderSectionCards(filteredSections)}
+
+      {activeTab === 'shortage' && <ShortageTrackerView allStudentsList={allStudentsList} />}
 
       {activeTab === 'day-records' && (
         <>
@@ -730,8 +775,25 @@ function HodContent() {
                       {rollResult.student.rollNumber}{' '}
                       {rollResult.student.name ? `- ${rollResult.student.name}` : ''}
                     </h5>
-                    <span className="badge text-bg-primary me-1">{rollResult.student.sectionCode}</span>
-                    <span className="badge text-bg-light border text-dark">{rollResult.student.year} Year</span>
+                    <div className="d-flex flex-wrap align-items-center gap-2">
+                      <span className="badge text-bg-primary">{rollResult.student.sectionCode}</span>
+                      <span className="badge text-bg-light border text-dark">{rollResult.student.year} Year</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-primary fw-semibold"
+                        onClick={() => {
+                          const recs = rollResult.records || [];
+                          const dates = recs.map((x) => x.date).filter(Boolean).sort();
+                          setBulkStartDate(dates[0] || dateFilter || '');
+                          setBulkEndDate(dates[dates.length - 1] || dateFilter || '');
+                          setBulkStatus('PRESENT');
+                          setBulkReason('');
+                          setBulkEditModal(rollResult.student);
+                        }}
+                      >
+                        <i className="bi bi-calendar-range me-1" /> Bulk Edit Dates
+                      </button>
+                    </div>
                   </div>
                   <div className="d-flex gap-4 text-center">
                     <div>
@@ -1551,6 +1613,129 @@ function HodContent() {
                     </button>
                     <button type="submit" className="btn btn-sm btn-primary fw-semibold">
                       Save Modification
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+          <div className="modal-backdrop fade show" />
+        </>
+      )}
+
+      {bulkEditModal && (
+        <>
+          <div className="modal show d-block" tabIndex={-1} style={{ zIndex: 1055 }}>
+            <div className="modal-dialog modal-dialog-centered">
+              <div className="modal-content">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    try {
+                      setLoading(true);
+                      const res = await apiRequest(
+                        `/attendance/student/${encodeURIComponent(bulkEditModal.rollNumber)}/bulk-correct`,
+                        {
+                          method: 'PATCH',
+                          body: {
+                            startDate: bulkStartDate,
+                            endDate: bulkEndDate,
+                            newStatus: bulkStatus,
+                            reason: bulkReason.trim(),
+                          },
+                        }
+                      );
+                      const targetRoll = bulkEditModal.rollNumber;
+                      setBulkEditModal(null);
+                      showToast(res.message || 'Bulk attendance updated.', 'success');
+                      await lookupRollHistory(targetRoll);
+                    } catch (err) {
+                      showToast(err.message || 'Failed to update date range.', 'danger');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                >
+                  <div className="modal-header">
+                    <h5 className="modal-title fw-bold">
+                      <i className="bi bi-calendar-range text-primary me-2" />
+                      Bulk Edit Multiple Days
+                    </h5>
+                    <button type="button" className="btn-close" onClick={() => setBulkEditModal(null)} />
+                  </div>
+                  <div className="modal-body">
+                    <div className="mb-3 small text-muted">
+                      Student: <strong className="text-dark">{bulkEditModal.rollNumber}</strong>
+                      {bulkEditModal.name ? ` — ${bulkEditModal.name}` : ''}
+                    </div>
+                    <div className="row g-2 mb-3">
+                      <div className="col-6">
+                        <label className="form-label small fw-semibold">From Date</label>
+                        <input
+                          type="date"
+                          className="form-control form-control-sm"
+                          required
+                          value={bulkStartDate}
+                          onChange={(e) => setBulkStartDate(e.target.value)}
+                        />
+                      </div>
+                      <div className="col-6">
+                        <label className="form-label small fw-semibold">To Date</label>
+                        <input
+                          type="date"
+                          className="form-control form-control-sm"
+                          required
+                          value={bulkEndDate}
+                          onChange={(e) => setBulkEndDate(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="mb-3">
+                      <label className="form-label small fw-semibold">New Status</label>
+                      <select
+                        className="form-select form-select-sm"
+                        value={bulkStatus}
+                        onChange={(e) => setBulkStatus(e.target.value)}
+                      >
+                        <option value="PRESENT">PRESENT</option>
+                        <option value="ABSENT">ABSENT</option>
+                      </select>
+                    </div>
+                    <div className="mb-2">
+                      <label className="form-label small fw-semibold">Reason</label>
+                      <div className="d-flex flex-wrap gap-1 mb-2">
+                        {['Medical Certificate', 'OD / Event', 'Sports / NSS'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary py-0 px-2"
+                            onClick={() => setBulkReason(preset)}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        minLength={3}
+                        maxLength={300}
+                        placeholder="e.g., Medical certificate submitted"
+                        required
+                        value={bulkReason}
+                        onChange={(e) => setBulkReason(e.target.value)}
+                      />
+                    </div>
+                    <div className="small text-muted mt-2">
+                      Updates all recorded working days in this date range and logs every change in Audit History.
+                    </div>
+                  </div>
+                  <div className="modal-footer">
+                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => setBulkEditModal(null)}>
+                      Cancel
+                    </button>
+                    <button type="submit" className="btn btn-sm btn-primary fw-semibold">
+                      Apply to Date Range
                     </button>
                   </div>
                 </form>

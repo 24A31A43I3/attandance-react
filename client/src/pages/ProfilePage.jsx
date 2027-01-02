@@ -157,6 +157,54 @@ function ProfileContent({ user, onUserUpdate }) {
           </div>
         </div>
       </div>
+
+      <div className="col-12">
+        <div className="card">
+          <div className="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+              <h6 className="fw-bold mb-1">
+                <i className="bi bi-sliders text-primary me-2" /> Sidebar Layout
+              </h6>
+              <small className="text-muted">
+                Pin frequently used pages to the top of your sidebar and reorder labels up or down.
+              </small>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-primary fw-semibold"
+              onClick={() => window.dispatchEvent(new Event('open-sidebar-manage'))}
+            >
+              <i className="bi bi-pin-angle me-1" /> Manage Sidebar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {(user.role === 'HOD' || user.role === 'ADMIN') && (
+        <div className="col-12">
+          <div className="card">
+            <div className="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+              <div>
+                <h6 className="fw-bold mb-1">
+                  <i className="bi bi-database-down text-success me-2" /> Database Backup Export
+                </h6>
+                <small className="text-muted">
+                  Download a full JSON snapshot of sections, students, attendance, audit logs, holidays, and complaints (passwords excluded).
+                </small>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-success fw-semibold"
+                onClick={() => {
+                  window.location.href = '/api/hod/backup/export';
+                }}
+              >
+                <i className="bi bi-download me-1" /> Download Backup (.json)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

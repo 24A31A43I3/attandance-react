@@ -515,8 +515,19 @@ export default function HodManagementTabs({ activeTab, onOverviewRefresh }) {
       {activeTab === 'manage-sections' && (
         <>
           <div className="card mb-4">
-            <div className="card-header bg-white fw-bold">
-              <i className="bi bi-person-badge me-1 text-primary" /> Allot Class Teacher to Each Section (9 Sections)
+            <div className="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <span>
+                <i className="bi bi-person-badge me-1 text-primary" /> Allot Class Teacher to Each Section (9 Sections)
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary fw-semibold"
+                onClick={() => {
+                  window.location.href = '/api/hod/backup/export';
+                }}
+              >
+                <i className="bi bi-database-down me-1" /> Download Backup (.json)
+              </button>
             </div>
             <div className="card-body">
               <div className="row g-3">
@@ -540,11 +551,23 @@ export default function HodManagementTabs({ activeTab, onOverviewRefresh }) {
                             }
                           >
                             <option value="">-- Any Teacher (Unassigned) --</option>
-                            {activeTeachers.map((t) => (
-                              <option key={t._id} value={t._id}>
-                                {t.name} ({t.username})
-                              </option>
-                            ))}
+                            {activeTeachers.map((t) => {
+                              const allottedSec = sectionsList.find(
+                                (x) =>
+                                  String(x.classTeacher || '') === String(t._id) &&
+                                  x.code !== sec.code
+                              );
+                              return (
+                                <option
+                                  key={t._id}
+                                  value={t._id}
+                                  disabled={Boolean(allottedSec)}
+                                >
+                                  {t.name} ({t.username})
+                                  {allottedSec ? ` — Allotted: ${allottedSec.code}` : ''}
+                                </option>
+                              );
+                            })}
                           </select>
                           <button
                             className="btn btn-primary"
